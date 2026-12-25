@@ -519,9 +519,9 @@ void gfx_init(Device *d) {
 }
 
 void gfx_bind_target(Device *d) {
-    gfx_fx_flush();
     Surface *rt = d->rt ? d->rt : d->backbuffer;
     if (rt != g_bound_rt || d->ds != g_bound_ds) {
+        gfx_fx_flush();
         if (g_gxm.in_scene) gxm_core_end_scene();
         g_bound_rt = rt;
         g_bound_ds = d->ds;
@@ -536,7 +536,7 @@ void gfx_clear(Device *d, uint32_t flags, uint32_t color, float z, uint32_t sten
     int clr_c = (flags & 1u) != 0;
     int clr_z = (flags & 2u) != 0;
     int clr_s = (flags & 4u) != 0;
-    int need_ds = clr_z || clr_s;
+    int need_ds = (d->ds != NULL);
     // Full-screen depth+stencil clear doesn't need to load prior depth!
     int full = (nrects <= 0);
     int load_ds = !(full && clr_z && clr_s);
@@ -922,10 +922,10 @@ void gfx_draw(Device *d, uint32_t prim, uint32_t first_vertex, uint32_t nverts, 
     // Route eligible low-alpha additive quads into the reduced-res fxhalf RT (huge SGX543 fillrate win)
     int in_fx = fx_route(d, prim, first_vertex, vcount, indices, up_data, up_stride, inl);
 
-    // Per-pass depth/stencil gating: open scene after shaders/textures are ready
-    // In D3D8/OpenGL, when ZENABLE (rs[7]) == 0, depth is neither tested nor written regardless of ZWRITEENABLE (rs[14]).
+    // Keep the bound depth/stencil surface attached for the whole scene (toggling ZENABLE/STENCILENABLE
+    // uses hardware DEPTH_FUNC_ALWAYS / DEPTH_WRITE_DISABLED instead of splitting into 20 GXM scenes/frame!).
     if (!in_fx) {
-        int need_ds = (d->rs[7] != 0) || (d->rs[52] != 0);
+        int need_ds = (d->ds != NULL);
         ensure_target_scene(d, need_ds, 1, 1);
         if (g_gxm.scene_gen != g_last_scene_gen) { g_last_scene_gen = g_gxm.scene_gen; g_stat_scenes++; }
     }
