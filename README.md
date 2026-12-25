@@ -19,7 +19,7 @@ This fork replaces the original `vitaGL` renderer with a **native `sceGxm` backe
 - A hacked PS Vita (HENkaku/Enso), at least 5 GB free on `ux0:`
 - Silent Hill 3 for PC (US version), with this exact executable: `sh3.exe`, 3,338,240 bytes, SHA-256 `a51f956bd5be21fd704c4d19cf0674a175d002081da43b1d377be83226c36e5e`. No other version works (no PS2 files either).
 - `ur0:data/libshacccg.suprx` from your own Vita (ShaRKF00D) — loaded lazily only as a fallback if a shader ever misses the bundled precompiled shader pack.
-- `sh3vita.vpk` and the `sh3prep` download for your computer from the [Releases](../../releases) page
+- `sh3vita-gxm.vpk` and the `sh3prep` download for your computer from the [Releases](../../releases) page
 
 ## Install
 
@@ -27,7 +27,7 @@ Download the VPK and the preparer for your computer:
 
 | Download | Platform |
 |---|---|
-| `sh3vita.vpk` | PS Vita |
+| `sh3vita-gxm.vpk` | PS Vita |
 | `sh3prep-windows.exe` | Windows |
 | `sh3prep-macos-app.zip` | macOS, Apple Silicon (double-click app) |
 | `sh3prep-macos` | macOS, Apple Silicon (terminal) |
@@ -79,7 +79,7 @@ The preparer rejects unsupported game executables (wrong versions or PS2 files).
 
 ### Copy to the Vita
 
-1. Install `sh3vita.vpk` with VitaShell.
+1. Install `sh3vita-gxm.vpk` with VitaShell.
 2. Copy the generated **`sh3` folder** from your chosen output folder to **`ux0:data/`**. USB is much faster than FTP. The result must look like this:
 
    ```text
@@ -233,7 +233,7 @@ This takes a few minutes and writes `port/gen/`.
 bash port/build.sh
 ```
 
-The result is `build/sh3vita-gxm.vpk` (and `build/sh3vita.vpk`). No `vitaGL` checkout is required.
+The result is `build/sh3vita-gxm.vpk` (built directly inside `build/gxm`). No `vitaGL` checkout is required.
 
 ### 5. Build the preparer
 
