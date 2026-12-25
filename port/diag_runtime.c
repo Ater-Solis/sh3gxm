@@ -247,7 +247,7 @@ static unsigned diag_registry_open;
 static FILE *diag_files[64];
 static pthread_mutex_t diag_file_lock[64];
 static unsigned char diag_file_game[64];
-static int diag_direct_io, diag_io_profile;
+static int diag_direct_io = 1, diag_io_profile;
 static uint64_t diag_pause_trace_from, diag_pause_trace_to;
 static void diag_trace_pause_for(unsigned ms) { diag_pause_trace_from=SDL_GetTicks64(); diag_pause_trace_to=diag_pause_trace_from+ms; }
 int diag_trace_pause(void) {

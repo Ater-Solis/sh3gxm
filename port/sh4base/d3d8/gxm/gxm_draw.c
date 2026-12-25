@@ -994,10 +994,13 @@ void gfx_draw(Device *d, uint32_t prim, uint32_t first_vertex, uint32_t nverts, 
 
     // Bind static VBO directly (zero memcpy!) or copy dynamic/UP vertices into scratch ring
     const uint8_t *dbg_v0 = NULL;
+    uint32_t ui_scr = d->sh3_ui_screen;
+    int ui_wide_check = is_rhw && vcount <= 64u && d->rt && d->rt->w == d->bb_w && d->rt->h == d->bb_h &&
+        ((ui_scr == 1u || ui_scr == 14u) || ui_scr == 6u || ui_scr == 2u || ui_scr == 8u || ui_scr == 10u);
     for (uint8_t si = 0; si < layout.nstreams; si++) {
         uint8_t ds = stream_map[si];
         uint32_t stride = layout.streams[si].stride;
-        if (!up_data && !(inl && inl[ds]) && d->stream[ds].vb && !d->stream[ds].vb->dyn) {
+        if (!(si == 0 && ui_wide_check) && !up_data && !(inl && inl[ds]) && d->stream[ds].vb && !d->stream[ds].vb->dyn) {
             GxmBufObj *bo = gxm_vb_sync(d->stream[ds].vb);
             if (bo && bo->data && ((size_t)vbase + vcount) * stride <= bo->size) {
                 const uint8_t *ptr = (const uint8_t *)bo->data + (size_t)vbase * stride;
@@ -1019,6 +1022,27 @@ void gfx_draw(Device *d, uint32_t prim, uint32_t first_vertex, uint32_t nverts, 
         if (si == 0) dbg_v0 = src;
         void *dst = gxm_scratch_alloc(bytes, 16);
         memcpy(dst, src, bytes);
+        if (si == 0 && ui_wide_check && stride >= 16u) {
+            float xy[128];
+            uint8_t *dv = (uint8_t *)dst;
+            for (uint32_t vi = 0; vi < vcount; vi++) {
+                memcpy(&xy[2u * vi], dv + (size_t)vi * stride, 8u);
+            }
+            int changed = 0;
+            float rw_f = (float)d->bb_w, rh_f = (float)d->bb_h;
+            if ((ui_scr == 1u || ui_scr == 14u) && vcount == 4u && g_diag_ui_background_fill) {
+                changed = diag_wide_background_fill(ui_scr, rw_f, rh_f, xy);
+            } else if (ui_scr == 6u && g_diag_inventory_wide && vcount <= 32u) {
+                changed = diag_wide_inventory_layout(rw_f, rh_f, vcount, xy, d->tex[0] != NULL);
+            } else if ((ui_scr == 2u || ui_scr == 8u || ui_scr == 10u) && g_diag_save_wide) {
+                changed = diag_wide_save_layout(rw_f, rh_f, vcount, xy, d->tex[0] != NULL);
+            }
+            if (changed) {
+                for (uint32_t vi = 0; vi < vcount; vi++) {
+                    memcpy(dv + (size_t)vi * stride, &xy[2u * vi], 8u);
+                }
+            }
+        }
         g_stat_scr_b += bytes;
         sceGxmSetVertexStream(g_gxm.ctx, si, dst);
     }
