@@ -1,0 +1,8 @@
+build/
+game/
+re/out/
+port/gen/
+*.vpk
+*.log
+__pycache__/
+*.pyc
