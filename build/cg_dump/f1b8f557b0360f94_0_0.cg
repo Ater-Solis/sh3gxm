@@ -1,0 +1,100 @@
+#define vec2 float2
+#define vec3 float3
+#define vec4 float4
+#define mix lerp
+#define fract frac
+#define inversesqrt rsqrt
+float4 lessThan(float4 a, float4 b) { return float4(a.x<b.x, a.y<b.y, a.z<b.z, a.w<b.w); }
+float4 greaterThanEqual(float4 a, float4 b) { return float4(a.x>=b.x, a.y>=b.y, a.z>=b.z, a.w>=b.w); }
+float rcp_(float x) { return x == 0.0 ? 1.0e30 : 1.0 / x; }
+float rsq_(float x) { return x == 0.0 ? 1.0e30 : rsqrt(abs(x)); }
+void main(
+  float4 _aV0 : POSITION,
+  float4 _aV3 : COLOR0,
+  float4 _aV4 : COLOR1,
+  float4 _aV5 : FOGCOORD,
+  uniform float4 c[96],
+  uniform float4 uFlip,
+  out float4 o_pos : POSITION,
+  out float4 vD0   : COLOR0,
+  out float4 vD1   : COLOR1,
+  out float4 vT0   : TEXCOORD0,
+  out float4 vT1   : TEXCOORD1,
+  out float4 vT2   : TEXCOORD2,
+  out float4 vT3   : TEXCOORD3,
+  out float  vFog  : FOG)
+{
+  float4 aV0 = _aV0;
+  float4 aV3 = _aV3;
+  float4 aV4 = _aV4;
+  float4 aV5 = _aV5;
+
+  int A0 = 0;
+  vec4 oPos = vec4(0.0);
+  vec4 oFog = vec4(1.0);
+  vec4 oPts = vec4(1.0);
+  vec4 oD0 = vec4(1.0);
+  vec4 oD1 = vec4(0.0);
+  vec4 oT0 = vec4(0.0, 0.0, 0.0, 1.0);
+  vec4 oT1 = oT0;
+  vec4 oT2 = oT0;
+  vec4 oT3 = oT0;
+  vec4 oT4 = oT0;
+  vec4 oT5 = oT0;
+  vec4 oT6 = oT0;
+  vec4 oT7 = oT0;
+  vec4 r0 = vec4(0.0);
+  vec4 r1 = vec4(0.0);
+  vec4 r2 = vec4(0.0);
+  vec4 r3 = vec4(0.0);
+  vec4 r4 = vec4(0.0);
+  vec4 r6 = vec4(0.0);
+  vec4 r8 = vec4(0.0);
+  vec4 r11 = vec4(0.0);
+  vec4 v0 = aV0;
+  vec4 v3 = aV3;
+  vec4 v4 = aV4;
+  vec4 v5 = aV5;
+  r2 = (vec4(dot((v0), (c[8])), dot((v0), (c[9])), dot((v0), (c[10])), 0.0));
+  r3 = (vec4(dot(((v3)).xyz, ((c[8])).xyz), dot(((v3)).xyz, ((c[9])).xyz), dot(((v3)).xyz, ((c[10])).xyz), 0.0));
+  r2.w = ((c[0].xxxx)).w;
+  r11 = (vec4(dot((r2), (c[2])), dot((r2), (c[3])), dot((r2), (c[4])), dot((r2), (c[5]))));
+  oPos = ((r11));
+  r0 = ((c[0].yyyy));
+  oT0.xy = ((v4)).xy;
+  r11 = (vec4(rcp_((r11.wwww).w)));
+  r11 = ((c[6].xxxx) * (r11) + (c[6].yyyy));
+  r11 = (min((r11), (c[0].xxxx)));
+  oFog = (max((r11), (c[0].yyyy)));
+  r4 = ((r2) + -(c[16]));
+  r1.x = (vec4(dot(((r4)).xyz, ((r4)).xyz))).x;
+  r1.x = (vec4(rsq_((r1.xxxx).w))).x;
+  oT3 = (vec4(dot(((r4)).xyz, ((c[80])).xyz), dot(((r4)).xyz, ((c[81])).xyz), dot(((r4)).xyz, ((c[82])).xyz), 0.0));
+  r4 = ((r4) * (r1.xxxx));
+  r8.x = (vec4(dot(((r4)).xyz, ((r3)).xyz))).x;
+  r8.z = ((c[24].xxxx) * (r1.xxxx) + (c[24].yyyy)).z;
+  r8.z = (min((r8.zzzz), (c[0].xxxx))).z;
+  r8.xz = (max((r8.xxzz), (c[0].yyyy))).xz;
+  r11.x = ((r8.xxxx) * (r8.zzzz)).x;
+  r4 = ((r2) + -(c[32]));
+  r6.x = (vec4(dot(((r4)).xyz, ((r4)).xyz))).x;
+  r6.x = (vec4(rsq_((r6.xxxx).w))).x;
+  r4 = ((r4) * (r6.xxxx));
+  r6.z = (vec4(dot(((r4)).xyz, ((r3)).xyz))).z;
+  r6.y = (vec4(dot(((r4)).xyz, ((c[36])).xyz))).y;
+  r6.xy = ((c[44].xzzz) * (r6.xyyy) + (c[44].ywww)).xy;
+  r6.xy = (min((r6.xyyy), (c[0].xxxx))).xy;
+  r6.xyz = (max((r6.xyzz), (c[0].yyyy))).xyz;
+  r6.z = ((r6.zzzz) * (r6.xxxx)).z;
+  r6.z = ((r6.zzzz) * (r6.yyyy)).z;
+  r0 = ((r6.zzzz) * (c[40]) + (r0));
+  r0 = ((r0) + (c[54]));
+  r0 = ((r0) * (c[53]));
+  r0 = ((v5) * (c[52]) + (r0));
+  oD1.xyz = ((c[53]) * (r11.xxxx)).xyz;
+  oD0.xyz = (min((r0), (c[0].xxxx))).xyz;
+    o_pos = float4(oPos.x, oPos.y * uFlip.x, oPos.z * 2.0 - oPos.w, oPos.w);
+  vD0 = saturate(oD0); vD1 = saturate(oD1);
+  vT0 = oT0; vT1 = oT1; vT2 = oT2; vT3 = oT3;
+  vFog = saturate(oFog.x);
+}
