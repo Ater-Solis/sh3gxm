@@ -2028,7 +2028,7 @@ void imp_KERNEL32_ReadFile(CPU *c) {
     int measured=diag_io_profile && is_game;
     uint64_t t0=measured?SDL_GetPerformanceCounter():0;
     size_t n=0; int err=0; static int readlog=-1; if (readlog<0) readlog=getenv("SH3_DIAG_READLOG")!=NULL; off_t pos0=readlog?ftello(f):0;
-    if (a[2] && diag_direct_io && is_game) err=diag_direct_read(f,g_mem+a[1],a[2],&n);
+    if (a[2] >= 16384u && diag_direct_io && is_game) err=diag_direct_read(f,g_mem+a[1],a[2],&n);
     else { n=a[2]?fread(g_mem+a[1],1,a[2],f):0; err=ferror(f); }
     if (measured) {
         diag_io_ticks+=SDL_GetPerformanceCounter()-t0; diag_io_bytes+=n;

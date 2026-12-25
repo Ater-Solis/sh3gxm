@@ -996,7 +996,7 @@ void gfx_draw(Device *d, uint32_t prim, uint32_t first_vertex, uint32_t nverts, 
     const uint8_t *dbg_v0 = NULL;
     uint32_t ui_scr = d->sh3_ui_screen;
     int ui_wide_check = is_rhw && vcount <= 64u && d->rt && d->rt->w == d->bb_w && d->rt->h == d->bb_h &&
-        ((ui_scr == 1u || ui_scr == 14u) || ui_scr == 6u || ui_scr == 2u || ui_scr == 8u || ui_scr == 10u);
+        ((ui_scr == 1u || ui_scr == 14u) || ui_scr == 6u || ui_scr == 18u);
     for (uint8_t si = 0; si < layout.nstreams; si++) {
         uint8_t ds = stream_map[si];
         uint32_t stride = layout.streams[si].stride;
@@ -1034,7 +1034,7 @@ void gfx_draw(Device *d, uint32_t prim, uint32_t first_vertex, uint32_t nverts, 
                 changed = diag_wide_background_fill(ui_scr, rw_f, rh_f, xy);
             } else if (ui_scr == 6u && g_diag_inventory_wide && vcount <= 32u) {
                 changed = diag_wide_inventory_layout(rw_f, rh_f, vcount, xy, d->tex[0] != NULL);
-            } else if ((ui_scr == 2u || ui_scr == 8u || ui_scr == 10u) && g_diag_save_wide) {
+            } else if (ui_scr == 18u && g_diag_save_wide) {
                 changed = diag_wide_save_layout(rw_f, rh_f, vcount, xy, d->tex[0] != NULL);
             }
             if (changed) {
