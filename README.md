@@ -162,7 +162,7 @@ Measured rooms and test limits: [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 - **High draw-count open areas** (such as the Mall 2F hall at ~860–880 draws/frame) are still slightly CPU-bound on Core 0 at stock 333 MHz clocks.
 - **Inventory status portrait:** The top-left health status portrait inside the inventory screen can appear blank behind the blinking health indicator.
 - **Memory is tight.** In very long sessions (3 hours or more) with many area changes, the game can run out of memory. Saving regularly is recommended.
-- **Lens flares** are bypassed on Vita to avoid synchronous GPU readback stalls.
+- **Flashlight lens-flare occlusion probe:** The lens flare itself renders, but the per-frame 1×1 GPU readback occlusion test (`lensflare_ztest`) is bypassed on Vita to avoid synchronous readback stalls (equivalent to PC low lens-flare quality: angle/distance gating stays active, but the flare isn't occluded behind obstacles).
 
 ## Problems
 
