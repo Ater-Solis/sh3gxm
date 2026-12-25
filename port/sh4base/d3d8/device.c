@@ -12,7 +12,7 @@ extern const gfn tex_vt[], surf_vt[], vb_vt[], ib_vt[];
 extern int diag_trace_pause(void);
 
 #define M(name) static void dev_##name(CPU *c)
-#define DEV Device *d = com_get_kind(ARG(1), K_DEVICE); if (!d) rt_fatal("device invalide %08x [%08x %08x %08x %08x] (g_dev=%p guest %08x) kind=%d obj=%p", ARG(1), R32(ARG(1)), R32(ARG(1) + 4), R32(ARG(1) + 8), R32(ARG(1) + 12), (void *)g_dev, g_dev ? g_dev->com.guest : 0, com_get(ARG(1)) ? com_get(ARG(1))->kind : -1, (void *)com_get(ARG(1)))
+#define DEV Device *d = (g_dev && ARG(1) == g_dev->com.guest) ? g_dev : com_get_kind(ARG(1), K_DEVICE); if (!d) rt_fatal("device invalide %08x [%08x %08x %08x %08x] (g_dev=%p guest %08x) kind=%d obj=%p", ARG(1), R32(ARG(1)), R32(ARG(1) + 4), R32(ARG(1) + 8), R32(ARG(1) + 12), (void *)g_dev, g_dev ? g_dev->com.guest : 0, com_get(ARG(1)) ? com_get(ARG(1))->kind : -1, (void *)com_get(ARG(1)))
 
 #define addref d3d_addref
 uint64_t g_t_begin, g_t_body; // profiling: start of the current frame, accumulated body
@@ -450,7 +450,7 @@ uint32_t g_diag_renderstate_target;
  * has verified the actual registered target; invalid objects retain COM's
  * diagnostic failure path. No state is skipped and no CPU field is touched. */
 int diag_d3d_renderstate(uint32_t object,uint32_t state,uint32_t value) {
-    Device *d=com_get_kind(object,K_DEVICE);
+    Device *d=(g_dev && object==g_dev->com.guest) ? g_dev : com_get_kind(object,K_DEVICE);
     if (!d) return 0;
     put_render_state(d, state, value);
     return 1;
@@ -588,9 +588,16 @@ M(SetTexture) {
     HOSTFN; DEV;
     uint32_t s = ARG(2);
     if (s >= MAX_STAGES) STDRET(3, HR_OK);
-    ComObj *cube=ARG(3) ? com_get_kind(ARG(3),K_CUBE) : NULL;
-    Texture *t = ARG(3) ? com_get_kind(ARG(3), K_TEXTURE) : NULL;
-    if (ARG(3) && !t && !cube) rt_fatal("[diag] unsupported texture type");
+    uint32_t gtex = ARG(3);
+    if (!gtex && !recording) {
+        if (!d->tex[s] && !d->cube[s]) STDRET(3, HR_OK);
+        device_bind_texture(d, s, NULL, NULL);
+        STDRET(3, HR_OK);
+    }
+    ComObj *obj = gtex ? com_get(gtex) : NULL;
+    Texture *t = (obj && obj->kind == K_TEXTURE) ? (Texture *)obj : NULL;
+    ComObj *cube = (obj && obj->kind == K_CUBE) ? obj : NULL;
+    if (gtex && !t && !cube) rt_fatal("[diag] unsupported texture type");
     if(recording) {
         sb_store_texture(&record_tex[s],&record_cube[s],t,cube);record_texmask|=1u<<s;
         STDRET(3,HR_OK);
@@ -921,12 +928,19 @@ M(SetStreamSource) {
     HOSTFN; DEV;
     uint32_t n = ARG(2);
     if (n >= 16) STDRET(4, D3DERR_INVALIDCALL);
-    Buffer *b = ARG(3) ? com_get_kind(ARG(3), K_VB) : NULL;
+    uint32_t gvb = ARG(3), stride = ARG(4);
     Buffer *o = d->stream[n].vb;
-    addref(b);
-    PSET(stream[n].vb, b);
-    PSET(stream[n].stride, ARG(4));
-    if (o) d3d_release(&o->com);
+    if (o && o->com.guest == gvb) {
+        if (d->stream[n].stride != stride) PSET(stream[n].stride, stride);
+        STDRET(4, HR_OK);
+    }
+    Buffer *b = gvb ? com_get_kind(gvb, K_VB) : NULL;
+    if (b != o) {
+        addref(b);
+        PSET(stream[n].vb, b);
+        if (o) d3d_release(&o->com);
+    }
+    if (d->stream[n].stride != stride) PSET(stream[n].stride, stride);
     STDRET(4, HR_OK);
 }
 M(GetStreamSource) {
@@ -939,12 +953,19 @@ M(GetStreamSource) {
 }
 M(SetIndices) {
     HOSTFN; DEV;
-    Buffer *b = ARG(2) ? com_get_kind(ARG(2), K_IB) : NULL;
+    uint32_t gib = ARG(2), bv = ARG(3);
     Buffer *o = d->ib;
-    addref(b);
-    PSET(ib, b);
-    PSET(base_vertex, ARG(3));
-    if (o) d3d_release(&o->com);
+    if (o && o->com.guest == gib) {
+        if (d->base_vertex != bv) PSET(base_vertex, bv);
+        STDRET(3, HR_OK);
+    }
+    Buffer *b = gib ? com_get_kind(gib, K_IB) : NULL;
+    if (b != o) {
+        addref(b);
+        PSET(ib, b);
+        if (o) d3d_release(&o->com);
+    }
+    if (d->base_vertex != bv) PSET(base_vertex, bv);
     STDRET(3, HR_OK);
 }
 M(GetIndices) {

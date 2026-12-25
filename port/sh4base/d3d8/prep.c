@@ -19,7 +19,7 @@ int g_prep_mode;
 
 enum { R_PAD, R_SET, R_BIND, R_DRAW, R_CLEAR, R_PRESENT, R_COPY, R_FREE, R_CALL, R_VSDEL, R_PSDEL };
 enum { F_I32 = 1, F_IDX = 2, F_UP = 4, F_PTR = 8, F_IIDX = 16 };   // F_IDX: indexed; F_IIDX: indices in the record
-#define FLUSH 2048u   // at most this many unpublished words
+#define FLUSH 8192u   // at most this many unpublished words (32 KB)
 
 #define LD(p) __atomic_load_n(p, __ATOMIC_ACQUIRE)
 #define PST(p, v) __atomic_store_n(p, v, __ATOMIC_RELEASE)
@@ -155,7 +155,7 @@ static void prep_flush(void) {
         if (__atomic_load_n(&c_sleep, __ATOMIC_SEQ_CST) && __atomic_exchange_n(&c_sleep, 0, __ATOMIC_SEQ_CST)) SDL_SemPost(sem);
     } else if (g_prep_mode == 0) pump();
 }
-static uint32_t *rec_begin(int kind, uint32_t nw) {
+static inline uint32_t *rec_begin(int kind, uint32_t nw) {
     uint32_t cont = rwords - (whead & rmask), need = nw > cont ? cont + nw : nw;
     if (rwords - (whead - ptail) < need) {
         st_fullw++; uint64_t fw0 = SDL_GetPerformanceCounter();
@@ -232,12 +232,23 @@ int prep_set(void *field, const void *src, size_t n) {
         rec_commit(3);
         return 1;
     }
+    if (n == 16) {
+        uint32_t s[4], f[4];
+        memcpy(s, src, 16); memcpy(f, field, 16);
+        if (f[0] == s[0] && f[1] == s[1] && f[2] == s[2] && f[3] == s[3]) return 0;
+        memcpy(field, s, 16);
+        uint32_t *r = rec_begin(R_SET, 6);
+        r[1] = ((uint32_t)((char *)field - (char *)g_dev) << 16) | 16u;
+        r[2] = s[0]; r[3] = s[1]; r[4] = s[2]; r[5] = s[3];
+        rec_commit(6);
+        return 1;
+    }
     if (!memcmp(field, src, n)) return 0;
     memcpy(field, src, n);
     uint32_t w = (uint32_t)(n + 3) / 4, nw = 2 + w;
     uint32_t *r = rec_begin(R_SET, nw);
     r[1] = ((uint32_t)((char *)field - (char *)g_dev) << 16) | (uint32_t)n;
-    r[nw - 1] = 0;
+    if (n & 3u) r[nw - 1] = 0;
     memcpy(r + 2, src, n);
     rec_commit(nw);
     return 1;
@@ -346,7 +357,7 @@ void prep_draw(Device *d, uint32_t prim, uint32_t first, uint32_t nverts, uint32
     uint32_t pos = cur_pos();
     if (!inl_streams) for (uint32_t m = smask; m; m &= m - 1) { Buffer *vb = d->stream[__builtin_ctz(m)].vb; if (vb) vb->use = pos; }
     if (indices && !inl_idx && d->ib) d->ib->use = pos;
-    for (int s = 0; s < MAX_STAGES; s++) if (d->tex[s]) d->tex[s]->use = pos;
+    for (int s = 0; s < 4; s++) if (d->tex[s]) d->tex[s]->use = pos;
     if (d->rt && d->rt->tex) d->rt->tex->use = pos;
     if (d->ds && d->ds->tex) d->ds->tex->use = pos;
     if (fl & F_PTR) { st_inl++; wait_pos(pos); }   // the data is in guest memory: wait until it has been read

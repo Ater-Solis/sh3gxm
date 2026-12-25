@@ -2522,52 +2522,32 @@ int diag_renderstate_shortcut(CPU *c,uint32_t target,uint32_t object,uint32_t st
     if (c!=diag_main_cpu || !(g_diag_perf&PERF_FASTCOM) || diag_com_profile ||
         !target || target!=g_diag_renderstate_target) return 0;
     unsigned fast=target-DIAG_HOST_BASE;
-    if (fast>=__atomic_load_n(&diag_host_count,__ATOMIC_ACQUIRE) || !diag_hosts[fast].d3d) return 0;
-    int sample=!((ct_com+1u)&15u);
-    uint64_t t0=sample?SDL_GetPerformanceCounter():0;
+    if (fast>=__atomic_load_n(&diag_host_count,__ATOMIC_RELAXED) || !diag_hosts[fast].d3d) return 0;
     if (!diag_d3d_renderstate(object,state,value)) return 0;
     ++ct_com;
     if (++ct_renderstate_shortcuts==1u)
         fprintf(stderr,"[renderstate-shortcut] first verified native state call executed\n");
-    if (sample) {
-        uint64_t dt=SDL_GetPerformanceCounter()-t0;
-        ct_com_ticks+=dt;ct_com_sampled++;ct_method_ticks[fast]+=dt;ct_method_n[fast]++;
-    }
     return 1;
 }
 #endif
 void rt_call(CPU *c, uint32_t target) {
-#ifdef SH3_MOVIE_LAB
-    if(diag_movie_trace_callbacks() && (target==0x00403be0u || target==0x00403c30u || target==0x00403c70u)) {
-        uint32_t ret=0; if(c->esp<=DIAG_MEM_SIZE-4)memcpy(&ret,g_mem+c->esp,4);
-        uint32_t state=0; if(g_mem && g_mem_size>0x72c0bfu)memcpy(&state,g_mem+0x72c0bcu,4);
-        fprintf(stderr,"[movie-lab] movie callback target=%08x caller=%08x state_72c0bc=%08x\n",target,ret,state);
-    }
-#endif
     if (target>=DIAG_HOST_BASE && target-DIAG_HOST_BASE<8192) {
-        if (c==diag_main_cpu) ct_com++;
-        if (c==diag_main_cpu) {   /* freeze watchdog: last host function of the game thread (registry entries immutable once counted) */
+        if ((g_diag_perf&PERF_FASTCOM) && c==diag_main_cpu && !diag_com_profile) {
+            unsigned fast=target-DIAG_HOST_BASE;
+            if (fast<__atomic_load_n(&diag_host_count,__ATOMIC_RELAXED) && diag_hosts[fast].d3d) {
+                ct_com++;
+                diag_main_host_calls++;
+                gfn fast_fn=diag_hosts[fast].f;
+                PROF_CALL(fast_fn, fast_fn(c));
+                return;
+            }
+        }
+        if (c==diag_main_cpu) {
+            ct_com++;
             unsigned hi=target-DIAG_HOST_BASE;
-            if (hi<__atomic_load_n(&diag_host_count,__ATOMIC_ACQUIRE)) diag_main_last_host=diag_hosts[hi].name;
+            if (hi<__atomic_load_n(&diag_host_count,__ATOMIC_RELAXED)) diag_main_last_host=diag_hosts[hi].name;
             diag_main_host_calls++;
             if (c->esp<=DIAG_MEM_SIZE-4) memcpy((void *)&diag_main_last_ret,g_mem+c->esp,4);
-        }
-        if ((g_diag_perf&PERF_FASTCOM) && c==diag_main_cpu && !diag_com_profile) {
-            /* Registry entries are immutable once the count is published (rt_host_addr). Direct3D interfaces are
-               reachable from the game thread only (any other caller is rejected below) and share no state with the
-               DirectSound methods the worker may call: neither the registry lock nor the COM lock is needed. */
-            unsigned fast=target-DIAG_HOST_BASE;
-            if (fast<__atomic_load_n(&diag_host_count,__ATOMIC_ACQUIRE) && diag_hosts[fast].d3d) {
-                gfn fast_fn=diag_hosts[fast].f;
-                /* every 16th host Direct3D call is timed (inclusive of prep recording and any wait); the report scales it by 16 */
-                if (!(ct_com&15u)) {
-                    uint64_t t0=SDL_GetPerformanceCounter();
-                    diag_main_in_host=1; PROF_CALL(fast_fn, fast_fn(c)); diag_main_in_host=0;
-                    { uint64_t dt=SDL_GetPerformanceCounter()-t0; ct_com_ticks+=dt; ct_com_sampled++; ct_method_ticks[fast]+=dt; ct_method_n[fast]++; }
-                    return;
-                }
-                diag_main_in_host=1; PROF_CALL(fast_fn, fast_fn(c)); diag_main_in_host=0; return;
-            }
         }
         if (c==diag_main_cpu) ct_com_locked++;
         pthread_mutex_lock(&diag_host_lock);
