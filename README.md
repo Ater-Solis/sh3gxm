@@ -5,18 +5,20 @@
   </picture>
 </p>
 
-# Silent Hill 3 for PS Vita
+# Silent Hill 3 for PS Vita (Native `sceGxm` Fork)
 
-Port of the PC version of Silent Hill 3 (2003) to the PS Vita.
+Native `sceGxm` fork of [vallfrr's sh3vita](https://github.com/vallfrr/sh3vita) — a static-recompilation port of the PC version of Silent Hill 3 (2003) to the PS Vita.
 You may use your own copy of the game.
+
+This fork replaces the original `vitaGL` renderer with a **native `sceGxm` backend** (zero `vitaGL`), bundles **precompiled Sony `psp2cgc` GXM shaders** (`app0:gxmcache.bin`) and a D3DX assembly cache (`sh3dxa1.bin`), renders internally at **672×384** (PS2-era widescreen, hardware-upscaled to 960×544), restores the **flashlight cubemap effect**, and targets **30 fps at stock PS Vita clocks (333 MHz CPU / 166 MHz GPU)**.
 
 **[Download the latest release](../../releases/latest)**: the VPK for the PS Vita and the data preparer for Windows, macOS and Linux.
 
 ## What you need
 
 - A hacked PS Vita (HENkaku/Enso), at least 5 GB free on `ux0:`
-- Silent Hill 3 for PC can be found on myabandonware, US version needed with the five zip files), with this exact executable: `sh3.exe`, 3,338,240 bytes, SHA-256 `a51f956bd5be21fd704c4d19cf0674a175d002081da43b1d377be83226c36e5e`. No other version works (no PS2 files either).
-- `ur0:data/libshacccg.suprx` from your own Vita (ShaRKF00D).
+- Silent Hill 3 for PC (US version), with this exact executable: `sh3.exe`, 3,338,240 bytes, SHA-256 `a51f956bd5be21fd704c4d19cf0674a175d002081da43b1d377be83226c36e5e`. No other version works (no PS2 files either).
+- `ur0:data/libshacccg.suprx` from your own Vita (ShaRKF00D) — loaded lazily only as a fallback if a shader ever misses the bundled precompiled shader pack.
 - `sh3vita.vpk` and the `sh3prep` download for your computer from the [Releases](../../releases) page
 
 ## Install
@@ -90,7 +92,7 @@ The preparer rejects unsupported game executables (wrong versions or PS2 files).
 
 3. Start Silent Hill 3 from the LiveArea.
 
-The first launch compiles some shaders on the console, so the first minutes can stutter more than later runs.
+All 1,393 GXM shaders are precompiled with `psp2cgc` and bundled in `app0:gxmcache.bin` (alongside the bundled `sh3dxa1.bin` D3DX cache), so there is no first-run shader compilation stutter.
 
 Saves and settings go in `ux0:data/sh3/savedata/`. The current log is `ux0:data/sh3/diag/diag.log`; the 10 previous launches are kept as `diag-1.log` (latest) to `diag-10.log`.
 
@@ -140,24 +142,27 @@ In the Options screen, **L** and **R** switch between the pages.
 
 ## Status
 
-**Version 1.0.3** The game is playable from start to finish on a real PS Vita, all major and minor bugs encountered by me or the testers are now fixed.
+**Version 1.0.3 (Native `sceGxm` Fork)** — Runs on real PS Vita hardware at **stock clocks (333 MHz CPU / 166 MHz GPU)** with internal **672×384** rendering hardware-upscaled to **960×544**.
 
 | Area | State |
 |:--|:--|
+| Renderer | Native `sceGxm` backend (zero `vitaGL`), TLSF-backed CDRAM/LPDDR pools, reduced-res additive FX target (`fxhalf`), hardware linear upscale + gamma |
+| Shaders | 1,393 precompiled GXP shaders bundled in `app0:gxmcache.bin` + bundled `sh3dxa1.bin` D3DX cache (zero runtime compile stutters, lazy `libshacccg.suprx` fallback) |
+| Visual effects | Flashlight cubemap lighting (fp32 pixel shaders + hardware swizzled cubemaps), text/UI/menus, Konami logo, pause screen, fadeout box filter all working |
 | Gameplay | Menus, intro, new game, loading saves, fights, save points, map, puzzles with the pointer |
-| Cutscenes and movies | Sound, music and voices work. The seven movies run at about 30fps |
+| Cutscenes and movies | Sound, music, voices, and AvPlayer hardware-decoded MP4 movies work |
 | Options | 5 languages, brightness, frame rate (60, 30 or unlimited), saved between launches |
 | Controls | Fixed layout, see [Controls](#controls) |
-| Performance | Most rooms run at 54–60fps. The heaviest hospital rooms drop to 15–30fps |
+| Performance (333/166 MHz) | Corridors & rooms: locked **30.0 fps**; Amusement Park (heavy additive FX): **28.5–29.8 fps**; Mall 2F open hall (peak ~880 draws): ~20–29.6 fps (CPU-bound on Core 0) |
 
 Measured rooms and test limits: [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
 ### Known limitations
 
-- **Heavy rooms** (parts of the hospital basement) can drop below 30 fps.
+- **High draw-count open areas** (such as the Mall 2F hall at ~860–880 draws/frame) are still slightly CPU-bound on Core 0 at stock 333 MHz clocks.
+- **Inventory status portrait:** The top-left health status portrait inside the inventory screen can appear blank behind the blinking health indicator.
 - **Memory is tight.** In very long sessions (3 hours or more) with many area changes, the game can run out of memory. Saving regularly is recommended.
-- **"Unlimited" frame rate** makes Heather's movement uneven. Use the default **60** (or 30).
-- The **flashlight glow** and **lens flares** are not rendered. The scene stays readable and playable.
+- **Lens flares** are bypassed on Vita to avoid synchronous GPU readback stalls.
 
 ## Problems
 
@@ -184,8 +189,9 @@ No game file is ever in this repository. You need your own copy of `sh3.exe` (SH
 1. **Ghidra** exports the list of functions of the executable (`re/ghidra/ExportFunctions.java`).
 2. **`recomp/x86rec.py`** translates every x86 function into C, using that export.
 3. **`tools/*_unit.py`** adapt a few generated functions for the console (controls, options, pause menu, effects), each one checked against the SHA-256 of the function it replaces.
-4. **`port/`** compiles the generated C together with a runtime that replaces Win32, Direct3D 8, DirectInput and DirectSound (D3D8 runs on vitaGL), and links it into an `eboot.bin` for the Vita, packaged as a VPK. The runtime is shared with [sh4vita](https://github.com/vallfrr/sh4vita).
-5. **`tools/sh3prep/`** (Rust) is the separate desktop tool that prepares the player's game files.
+4. **`port/`** compiles the generated C together with a runtime that replaces Win32, Direct3D 8, DirectInput and DirectSound (D3D8 runs directly on the native `sceGxm` backend in `port/sh4base/d3d8/gxm/`), and links it into an `eboot.bin` for the Vita, packaged as a VPK. The D3D8 frontend and runtime originate from [vallfrr/sh3vita](https://github.com/vallfrr/sh3vita) and [vallfrr/sh4vita](https://github.com/vallfrr/sh4vita).
+5. **`tools/precompile_gxm_shaders.py`** and **`tools/dxa_to_cg.c`** precompile D3D8/FFP shaders into `build/vpk-bundle/gxmcache.bin` using `psp2cgc`.
+6. **`tools/sh3prep/`** (Rust) is the separate desktop tool that prepares the player's game files.
 
 ### Requirements
 
@@ -193,9 +199,10 @@ No game file is ever in this repository. You need your own copy of `sh3.exe` (SH
 |:--|:--|
 | Recompiler | Python 3 with [Capstone](https://www.capstone-engine.org/) |
 | Function export | [Ghidra](https://ghidra-sre.org/) 12 and JDK 21 |
-| Vita build | Linux or WSL (Ubuntu), [VitaSDK](https://vitasdk.org) (`VITASDK=~/vitasdk`), CMake, Ninja |
-| Graphics layer | [vitaGL](https://github.com/Rinnegatamante/vitaGL), built from source with the patch in `port/patches/` (see below) |
+| Vita build | Linux, WSL, or MSYS2, [VitaSDK](https://vitasdk.org) (`VITASDK=/usr/local/vitasdk`), CMake, Ninja |
+| Graphics layer | Native `sceGxm` (built into `port/sh4base/d3d8/gxm/`, no `vitaGL` required) |
 | Libraries | vitaShaRK, SceShaccCgExt, math-neon, SDL2 for Vita, taiHEN stubs (all from the VitaSDK ecosystem) |
+| Shader precompiler (optional) | `psp2cgc` (to regenerate `build/vpk-bundle/gxmcache.bin`) |
 | Preparer | Rust (stable) |
 
 ### 1. Put the game exe in place
@@ -220,29 +227,15 @@ python recomp/x86rec.py
 
 This takes a few minutes and writes `port/gen/`.
 
-### 4. Build vitaGL
-
-The port needs vitaGL with depth/stencil preservation between scenes and the SH3 patch. The build script refuses to link against a vitaGL that lacks it.
+### 4. Build the VPK
 
 ```sh
-git clone https://github.com/Rinnegatamante/vitaGL ~/src/vitaGL
-cd ~/src/vitaGL
-git checkout 2bdbe895ddc6a7e410a9ea55a8f53d8173c61ad8
-git apply /path/to/sh3vita/port/patches/vitagl-sh3.patch
-make -B NO_DEBUG=1 STORE_DEPTH_STENCIL=1 -j"$(nproc)"
+bash port/build.sh
 ```
 
-Use `make -B` whenever you change these flags: make does not track them. See [docs/WORKFLOW.md](docs/WORKFLOW.md) for details.
+The result is `build/sh3vita-gxm.vpk` (and `build/sh3vita.vpk`). No `vitaGL` checkout is required.
 
-### 5. Build the VPK
-
-```sh
-SH3_VITAGL_DIR=~/src/vitaGL bash port/build.sh
-```
-
-The result is `build/sh3vita.vpk` (the build itself runs in `~/build/sh3vita`, because compiling on a Windows drive from WSL is slow).
-
-### 6. Build the preparer
+### 5. Build the preparer
 
 ```sh
 cd tools/sh3prep
@@ -263,10 +256,9 @@ On Linux, the GUI needs `libgtk-3-dev libxkbcommon-dev libwayland-dev`. Prebuilt
 | Folder | Content |
 |:--|:--|
 | `recomp/` | x86 to C recompiler and its tests |
-| `port/` | Runtime: Win32, D3D8, DirectX replacements, Vita layer |
-| `port/patches/` | Patch for vitaGL |
+| `port/` | Runtime: Win32, D3D8 frontend, native `sceGxm` backend (`sh4base/d3d8/gxm/`), DirectX replacements, Vita layer |
 | `port/livearea/` | LiveArea artwork |
-| `tools/` | Console adaptations of generated functions |
+| `tools/` | Console adaptations of generated functions and `psp2cgc` GXM shader precompiler |
 | `tools/sh3prep/` | Desktop preparer (Rust) |
 | `re/` | Ghidra scripts |
 | `docs/` | Documentation |
@@ -288,15 +280,17 @@ Third-party components keep their own licenses. Their texts are in [LICENSES/](L
 
 ## Credits
 
-**Project**
-- Port, recompiler, runtime and tools: [vallfrr](https://github.com/vallfrr).
-- Testing and feedback: the testers who played the game and sent their logfiles.
-- AI tools assisted the reverse engineering and the coding (Claude and Codex). Design decisions and all validation on real hardware were done by hand.
+**Upstream Project**
+- Original Silent Hill 3 PS Vita port, x86-to-C recompiler, runtime, and `sh3prep` tools: **[vallfrr's sh3vita](https://github.com/vallfrr/sh3vita)** (and [sh4vita](https://github.com/vallfrr/sh4vita)) by [vallfrr](https://github.com/vallfrr).
+
+**This Fork**
+- Native `sceGxm` renderer backend, `psp2cgc` offline shader precompilation pipeline (`gxmcache.bin`), flashlight cubemap restoration, `fxhalf` GXM additive RT, 333/166 MHz tuning, and frame-pacing / I/O locking improvements.
+- Testing and feedback: real PS Vita hardware validation and logs.
 
 **Vita ecosystem**
 - [VitaSDK](https://vitasdk.org) and vita-headers.
-- [vitaGL](https://github.com/Rinnegatamante/vitaGL), vitaShaRK, SceShaccCgExt and math-neon, by Rinnegatamante and contributors.
-- [ShaRKF00D](https://github.com/Rinnegatamante/ShaRKF00D), which installs the shader compiler module the game needs.
+- vitaShaRK, SceShaccCgExt and math-neon, by Rinnegatamante and contributors.
+- [ShaRKF00D](https://github.com/Rinnegatamante/ShaRKF00D), which installs the shader compiler module used as a fallback.
 - [taiHEN](https://github.com/yifanlu/taiHEN) and [HENkaku](https://henkaku.xyz).
 - [VitaShell](https://github.com/TheOfficialFloW/VitaShell), which the install steps rely on.
 
