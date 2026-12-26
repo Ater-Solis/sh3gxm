@@ -1,7 +1,8 @@
 /* Native ARM fast paths for statically linked D3DX8 texture helpers on Vita:
- *  - F_00629c1d (D3DXCreateTextureFromFileExA): native uncompressed 24/32-bit BMP loader,
- *    eliminating the ~357 ms recompiled-x86 decode freeze at the start of Konami logo,
- *    warning screen, and title fade-ins.
+ *  - F_00629c1d (D3DXCreateTextureFromFileExA): native uncompressed 24/32-bit BMP loader
+ *    using direct sceIoRead on Vita (single syscall, zero 1 KB stdio overhead) and
+ *    surf_mem() allocation, eliminating the ~357 ms recompiled-x86 decode freeze at the
+ *    start of Konami logo, KCET/warning screen, and title fade-ins.
  *  - F_00628d56 (D3DXFilterTexture): on SH3_GXM_BACKEND, gxm_tex_upload_level() only
  *    uploads mip level 0, so CPU x86 mipmap generation (levels 1..N-1) during menu,
  *    load-screen, and room transitions is dead work and can return HR_OK immediately.
@@ -10,14 +11,51 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef __vita__
+#include <psp2/io/fcntl.h>
+#endif
 
 extern int sh3_resolve_data_path(const char *guest, char *resolved, size_t size);
+extern uint32_t surf_mem(Surface *s);
 extern void __real_F_00629c1d(CPU *);
 extern void __real_F_00628d56(CPU *);
 
 static inline uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
 static inline uint32_t rd32(const uint8_t *p) {
     return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+static uint8_t *read_entire_file(const char *path, size_t *out_sz) {
+#ifdef __vita__
+    SceUID fd = sceIoOpen(path, SCE_O_RDONLY, 0);
+    if (fd < 0) return NULL;
+    SceOff len = sceIoLseek(fd, 0, SCE_SEEK_END);
+    if (len < 54 || len > 16 * 1024 * 1024) { sceIoClose(fd); return NULL; }
+    sceIoLseek(fd, 0, SCE_SEEK_SET);
+    uint8_t *buf = (uint8_t *)malloc((size_t)len);
+    if (!buf) { sceIoClose(fd); return NULL; }
+    size_t got = 0;
+    while (got < (size_t)len) {
+        int r = sceIoRead(fd, buf + got, (SceSize)((size_t)len - got));
+        if (r <= 0) { free(buf); sceIoClose(fd); return NULL; }
+        got += (size_t)r;
+    }
+    sceIoClose(fd);
+    *out_sz = (size_t)len;
+    return buf;
+#else
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long len = ftell(f);
+    if (len < 54 || len > 16 * 1024 * 1024) { fclose(f); return NULL; }
+    rewind(f);
+    uint8_t *buf = (uint8_t *)malloc((size_t)len);
+    if (!buf || fread(buf, 1, (size_t)len, f) != (size_t)len) { free(buf); fclose(f); return NULL; }
+    fclose(f);
+    *out_sz = (size_t)len;
+    return buf;
+#endif
 }
 
 /* D3DXCreateTextureFromFileExA (stdcall, 14 args) */
@@ -60,26 +98,21 @@ void __wrap_F_00629c1d(CPU *c) {
         return;
     }
 
-    FILE *f = fopen(path, "rb");
-    if (!f) {
+    size_t fsz = 0;
+    uint8_t *filebuf = read_entire_file(path, &fsz);
+    if (!filebuf || fsz < 54 || filebuf[0] != 'B' || filebuf[1] != 'M') {
+        free(filebuf);
         __real_F_00629c1d(c);
         return;
     }
 
-    uint8_t hdr[54];
-    if (fread(hdr, 1, 54, f) != 54 || hdr[0] != 'B' || hdr[1] != 'M') {
-        fclose(f);
-        __real_F_00629c1d(c);
-        return;
-    }
-
-    uint32_t pix_off = rd32(hdr + 10);
-    uint32_t dib_sz  = rd32(hdr + 14);
-    int32_t  raw_w   = (int32_t)rd32(hdr + 18);
-    int32_t  raw_h   = (int32_t)rd32(hdr + 22);
-    uint16_t planes  = rd16(hdr + 26);
-    uint16_t bpp     = rd16(hdr + 28);
-    uint32_t comp    = rd32(hdr + 30);
+    uint32_t pix_off = rd32(filebuf + 10);
+    uint32_t dib_sz  = rd32(filebuf + 14);
+    int32_t  raw_w   = (int32_t)rd32(filebuf + 18);
+    int32_t  raw_h   = (int32_t)rd32(filebuf + 22);
+    uint16_t planes  = rd16(filebuf + 26);
+    uint16_t bpp     = rd16(filebuf + 28);
+    uint32_t comp    = rd32(filebuf + 30);
 
     uint32_t bw = raw_w > 0 ? (uint32_t)raw_w : 0u;
     uint32_t bh = raw_h > 0 ? (uint32_t)raw_h : (raw_h < 0 ? (uint32_t)(-raw_h) : 0u);
@@ -87,36 +120,34 @@ void __wrap_F_00629c1d(CPU *c) {
 
     if (dib_sz < 40u || planes != 1u || comp != 0u || (bpp != 24u && bpp != 32u) ||
         bw == 0u || bh == 0u || bw > 2048u || bh > 2048u || pix_off < 54u) {
-        fclose(f);
+        free(filebuf);
         __real_F_00629c1d(c);
         return;
     }
     if ((req_w != 0u && req_w != 0xffffffffu && req_w != bw) ||
         (req_h != 0u && req_h != 0xffffffffu && req_h != bh)) {
-        fclose(f);
+        free(filebuf);
         __real_F_00629c1d(c);
         return;
     }
 
     uint32_t src_stride = (bw * (bpp >> 3) + 3u) & ~3u;
     size_t pix_bytes = (size_t)src_stride * bh;
-    uint8_t *pix = (uint8_t *)malloc(pix_bytes);
-    if (!pix || fseek(f, (long)pix_off, SEEK_SET) != 0 || fread(pix, 1, pix_bytes, f) != pix_bytes) {
-        free(pix);
-        fclose(f);
+    if ((size_t)pix_off + pix_bytes > fsz) {
+        free(filebuf);
         __real_F_00629c1d(c);
         return;
     }
-    fclose(f);
 
     uint32_t dst_fmt = fmt ? fmt : (bpp == 32u ? FMT_A8R8G8B8 : FMT_X8R8G8B8);
     Texture *t = tex_create(bw, bh, 1u, usage, dst_fmt, pool);
-    if (!t || !t->lv || !t->lv[0] || !t->lv[0]->mem) {
-        free(pix);
+    if (!t || !t->lv || !t->lv[0] || !surf_mem(t->lv[0])) {
+        free(filebuf);
         __real_F_00629c1d(c);
         return;
     }
 
+    const uint8_t *pix = filebuf + pix_off;
     uint8_t *dst = mb + t->lv[0]->mem;
     uint32_t dst_stride = bw * 4u;
     if (bpp == 24u) {
@@ -141,7 +172,7 @@ void __wrap_F_00629c1d(CPU *c) {
             }
         }
     }
-    free(pix);
+    free(filebuf);
 
     __atomic_store_n(&t->dirty, 1u, __ATOMIC_RELEASE);
     W32(pptex, t->com.guest);

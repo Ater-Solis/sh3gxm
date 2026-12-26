@@ -134,7 +134,7 @@ static uint32_t guest_calloc_reclaim(uint32_t size) {
     }
     return mem;
 }
-static uint32_t surf_mem(Surface *s) {
+uint32_t surf_mem(Surface *s) {
     if (s->pending) surf_flush_pending(s);
     if (!s->mem) {
         uint32_t size = fmt_level_size(s->fmt, s->w, s->h);
