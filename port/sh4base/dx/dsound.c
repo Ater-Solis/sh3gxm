@@ -3,6 +3,10 @@
 #include "d3d8/d3d8.h"
 #include "win32/win32.h"
 #include <SDL.h>
+#ifdef __vita__
+#include <psp2/kernel/threadmgr.h>
+#include <psp2/kernel/cpu.h>
+#endif
 #include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -107,7 +111,12 @@ void dsound_main_heartbeat(void) {
 static void mix(void *ud, Uint8 *stream, int len) {
     (void)ud;
     static int registered;
-    if (!registered) registered=rt_cpu_profile_thread("audio");
+    if (!registered) {
+        registered=rt_cpu_profile_thread("audio");
+#ifdef __vita__
+        sceKernelChangeThreadCpuAffinityMask(sceKernelGetThreadId(), SCE_KERNEL_CPU_MASK_USER_1);
+#endif
+    }
     int n = len / 4;
     if (len <= 0) return;
     float *acc = mix_acc;
@@ -145,19 +154,67 @@ static void mix(void *ud, Uint8 *stream, int len) {
         double step = (double)(b->freq ? b->freq : b->rate) / OUT_RATE;
         uint32_t frames = b->size / b->align;
         double before = b->pos;
-        for (int i = 0; i < n && b->playing; i++) {
-            uint32_t f = (uint32_t)b->pos;
-            float t = (float)(b->pos - f);
-            uint32_t f2 = f + 1 < frames ? f + 1 : (b->looping ? 0 : f);
-            float l = sample(b, f, 0) * (1 - t) + sample(b, f2, 0) * t;
-            float r = sample(b, f, 1) * (1 - t) + sample(b, f2, 1) * t;
-            if (d) { float p=fmaxf(fabsf(l*gl),fabsf(r*gr)); if (p>d->peak) d->peak=p; }
-            acc[2 * i] += l * gl;
-            acc[2 * i + 1] += r * gr;
-            b->pos += step;
-            if (b->pos >= frames) {
-                if (b->looping) b->pos -= frames;
+        if (!frames) { b->playing = 0; continue; }
+        if (gl < 1e-5f && gr < 1e-5f) {
+            b->pos += step * (double)n;
+            if (b->pos >= (double)frames) {
+                if (b->looping) b->pos = fmod(b->pos, (double)frames);
                 else { b->pos = 0; b->playing = 0; }
+            }
+        } else if (!d && b->bits == 16 && (b->ch == 1 || b->ch == 2)) {
+            const int16_t *pcm = (const int16_t *)(g_mem + b->mem);
+            const float gl_s = gl * (1.0f / 32768.0f);
+            const float gr_s = gr * (1.0f / 32768.0f);
+            uint64_t pos32 = (uint64_t)(b->pos * 4294967296.0);
+            uint64_t step32 = (uint64_t)(step * 4294967296.0);
+            uint64_t frames32 = (uint64_t)frames << 32;
+            const float inv_65536 = 1.0f / 65536.0f;
+            if (b->ch == 1) {
+                for (int i = 0; i < n; i++) {
+                    uint32_t f = (uint32_t)(pos32 >> 32);
+                    float t = (float)((uint32_t)(pos32 >> 16) & 0xffffu) * inv_65536;
+                    uint32_t f2 = (f + 1u < frames) ? (f + 1u) : (b->looping ? 0u : f);
+                    float s = (float)pcm[f] + ((float)pcm[f2] - (float)pcm[f]) * t;
+                    acc[2 * i]     += s * gl_s;
+                    acc[2 * i + 1] += s * gr_s;
+                    pos32 += step32;
+                    if (pos32 >= frames32) {
+                        if (b->looping) pos32 %= frames32;
+                        else { pos32 = 0; b->playing = 0; break; }
+                    }
+                }
+            } else {
+                for (int i = 0; i < n; i++) {
+                    uint32_t f = (uint32_t)(pos32 >> 32);
+                    float t = (float)((uint32_t)(pos32 >> 16) & 0xffffu) * inv_65536;
+                    uint32_t f2 = (f + 1u < frames) ? (f + 1u) : (b->looping ? 0u : f);
+                    float sl = (float)pcm[2 * f]     + ((float)pcm[2 * f2]     - (float)pcm[2 * f])     * t;
+                    float sr = (float)pcm[2 * f + 1] + ((float)pcm[2 * f2 + 1] - (float)pcm[2 * f + 1]) * t;
+                    acc[2 * i]     += sl * gl_s;
+                    acc[2 * i + 1] += sr * gr_s;
+                    pos32 += step32;
+                    if (pos32 >= frames32) {
+                        if (b->looping) pos32 %= frames32;
+                        else { pos32 = 0; b->playing = 0; break; }
+                    }
+                }
+            }
+            b->pos = (double)pos32 * (1.0 / 4294967296.0);
+        } else {
+            for (int i = 0; i < n && b->playing; i++) {
+                uint32_t f = (uint32_t)b->pos;
+                float t = (float)(b->pos - f);
+                uint32_t f2 = f + 1 < frames ? f + 1 : (b->looping ? 0 : f);
+                float l = sample(b, f, 0) * (1 - t) + sample(b, f2, 0) * t;
+                float r = sample(b, f, 1) * (1 - t) + sample(b, f2, 1) * t;
+                if (d) { float p=fmaxf(fabsf(l*gl),fabsf(r*gr)); if (p>d->peak) d->peak=p; }
+                acc[2 * i] += l * gl;
+                acc[2 * i + 1] += r * gr;
+                b->pos += step;
+                if (b->pos >= frames) {
+                    if (b->looping) b->pos -= frames;
+                    else { b->pos = 0; b->playing = 0; }
+                }
             }
         }
         // notifications crossed during this block (byte positions)
@@ -244,20 +301,18 @@ M(b3, SetAllParameters) {
     HOSTFN; DSSub *s = com_get_kind(ARG(1), K_DS3DB);
     uint32_t p = ARG(2);
     if (s) {
-        SDL_LockMutex(mx);
         for (int i = 0; i < 3; i++) s->b->p3[i] = rt_f32(R32(p + 4 + 4 * i));
         s->b->mind = rt_f32(R32(p + 52)); s->b->maxd = rt_f32(R32(p + 56)); s->b->mode = (int)R32(p + 60);
-        SDL_UnlockMutex(mx);
     }
     STDRET(3, HR_OK);
 }
 M(b3, SetConeAngles) { STDRET(4, HR_OK); }
 M(b3, SetConeOrientation) { STDRET(5, HR_OK); }
 M(b3, SetConeOutsideVolume) { STDRET(3, HR_OK); }
-M(b3, SetMaxDistance) { HOSTFN; B3; SDL_LockMutex(mx); b->maxd = rt_f32(ARG(2)); SDL_UnlockMutex(mx); STDRET(3, HR_OK); }
-M(b3, SetMinDistance) { HOSTFN; B3; SDL_LockMutex(mx); b->mind = rt_f32(ARG(2)); SDL_UnlockMutex(mx); STDRET(3, HR_OK); }
-M(b3, SetMode) { HOSTFN; B3; SDL_LockMutex(mx); b->mode = (int)ARG(2); SDL_UnlockMutex(mx); STDRET(3, HR_OK); }
-M(b3, SetPosition) { HOSTFN; B3; SDL_LockMutex(mx); rdvec(c, 2, b->p3); SDL_UnlockMutex(mx); STDRET(5, HR_OK); }
+M(b3, SetMaxDistance) { HOSTFN; B3; b->maxd = rt_f32(ARG(2)); STDRET(3, HR_OK); }
+M(b3, SetMinDistance) { HOSTFN; B3; b->mind = rt_f32(ARG(2)); STDRET(3, HR_OK); }
+M(b3, SetMode) { HOSTFN; B3; b->mode = (int)ARG(2); STDRET(3, HR_OK); }
+M(b3, SetPosition) { HOSTFN; B3; rdvec(c, 2, b->p3); STDRET(5, HR_OK); }
 M(b3, SetVelocity) { STDRET(5, HR_OK); }
 static const gfn b3_vt[] = {sub_QueryInterface, sub_AddRef, sub_Release, b3_GetAllParameters, b3_GetConeAngles,
     b3_GetConeOrientation, b3_GetConeOutsideVolume, b3_GetMaxDistance, b3_GetMinDistance, b3_GetMode,
@@ -288,18 +343,16 @@ M(l3, SetAllParameters) {
     if (!reported) { rt_log("[audio-audit] listener SetAllParameters ignored\n"); reported = 1; }
     STDRET(3, HR_OK);
 }
-M(l3, SetDistanceFactor) { HOSTFN; SDL_LockMutex(mx); L.dist = rt_f32(ARG(2)); SDL_UnlockMutex(mx); STDRET(3, HR_OK); }
+M(l3, SetDistanceFactor) { HOSTFN; L.dist = rt_f32(ARG(2)); STDRET(3, HR_OK); }
 M(l3, SetDopplerFactor) { STDRET(3, HR_OK); }
 M(l3, SetOrientation) {
     HOSTFN;
-    SDL_LockMutex(mx);
     rdvec(c, 2, L.front);
     rdvec(c, 5, L.top);
-    SDL_UnlockMutex(mx);
     STDRET(8, HR_OK);
 }
-M(l3, SetPosition) { HOSTFN; SDL_LockMutex(mx); rdvec(c, 2, L.pos); SDL_UnlockMutex(mx); STDRET(5, HR_OK); }
-M(l3, SetRolloffFactor) { HOSTFN; SDL_LockMutex(mx); L.rolloff = rt_f32(ARG(2)); SDL_UnlockMutex(mx); STDRET(3, HR_OK); }
+M(l3, SetPosition) { HOSTFN; rdvec(c, 2, L.pos); STDRET(5, HR_OK); }
+M(l3, SetRolloffFactor) { HOSTFN; L.rolloff = rt_f32(ARG(2)); STDRET(3, HR_OK); }
 M(l3, SetVelocity) { STDRET(5, HR_OK); }
 M(l3, Commit) { STDRET(1, HR_OK); }
 static const gfn l3_vt[] = {sub_QueryInterface, sub_AddRef, sub_Release, l3_Get, l3_Get, l3_Get, l3_GetOrientation,

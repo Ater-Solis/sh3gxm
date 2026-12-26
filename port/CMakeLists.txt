@@ -485,7 +485,8 @@ if(SH3_HOT_OPT)
   set_source_files_properties(${SH3_D3D} diag_runtime.c diag_widescreen.c diag_widescreen_hook.c
     diag_heap.c diag_taskmem.c diag_sync.c diag_event.c diag_thread.c pe_image.c diag_cube.c
     vita_paths.c vita_diag_platform.c sh4base/rt/cputime.c sh4base/dx/dinput.c
-    sh4base/dx/dsound.c third_party/tlsf/tlsf.c PROPERTIES COMPILE_OPTIONS "-O2")
+    third_party/tlsf/tlsf.c PROPERTIES COMPILE_OPTIONS "-O2")
+  set_source_files_properties(sh4base/dx/dsound.c PROPERTIES COMPILE_OPTIONS "-O3")
 endif()
 option(SH3_PROFILE_WORKER_PARTS "Wrap selected SH3 worker calls for diagnostics" OFF)
 option(SH3_RAND_LAB "Compile the opt-in SH3 native rand experiment" OFF)
