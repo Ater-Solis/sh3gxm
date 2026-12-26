@@ -10,7 +10,7 @@
 Native `sceGxm` fork of [vallfrr's sh3vita](https://github.com/vallfrr/sh3vita) — a static-recompilation port of the PC version of Silent Hill 3 (2003) to the PS Vita.
 You may use your own copy of the game.
 
-This fork replaces the original `vitaGL` renderer with a **native `sceGxm` backend** (zero `vitaGL`), bundles **precompiled Sony `psp2cgc` GXM shaders** (`app0:gxmcache.bin`) and a D3DX assembly cache (`sh3dxa1.bin`), renders internally at **672×384** (PS2-era widescreen, hardware-upscaled to 960×544), restores the **flashlight cubemap effect**, and targets **30 fps at stock PS Vita clocks (333 MHz CPU / 166 MHz GPU)**.
+This fork replaces the original `vitaGL` renderer with a **native `sceGxm` backend** (zero `vitaGL`), bundles **7,557 precompiled Sony `psp2cgc` GXM shaders** (`app0:gxmcache.bin`, streamed on demand) and **1,661 pre-assembled D3DX shaders** (`app0:d3dxcache/sh3dxa1.bin`, streamed on demand), renders internally at **672×384** (PS2-era widescreen, hardware-upscaled to 960×544), restores the **flashlight cubemap effect**, accelerates `.arc` decompression with native ARM zlib, and runs at **locked 30 fps at stock PS Vita clocks (333 MHz CPU / 166 MHz GPU)**.
 
 **[Download the latest release](../../releases/latest)**: the VPK for the PS Vita and the data preparer for Windows, macOS and Linux.
 
@@ -21,9 +21,30 @@ This fork replaces the original `vitaGL` renderer with a **native `sceGxm` backe
 - `ur0:data/libshacccg.suprx` from your own Vita (ShaRKF00D) — loaded lazily only as a fallback if a shader ever misses the bundled precompiled shader pack.
 - `sh3vita-gxm.vpk` and the `sh3prep` download for your computer from the [Releases](../../releases) page
 
-## Install
+## Install & Data Preparation
 
-Download the VPK and the preparer for your computer:
+You can prepare your PC game files using **either** the zero-dependency Python GXM preparer included in this repo (`tools/sh3prep_gxm.py`, works on Windows, macOS, and Linux with Python 3) **or** the standalone Rust `sh3prep` binaries from the [Releases](../../releases) page.
+
+### Option A: Python GXM Preparer (`tools/sh3prep_gxm.py`, Recommended)
+
+Requires Python 3 (and optionally `ffmpeg` in `PATH` for hardware-accelerated Vita MP4 movies):
+
+1. **GUI mode** (double-click or run with no arguments):
+   ```sh
+   python tools/sh3prep_gxm.py
+   ```
+   Select your SH3 PC folder (containing `sh3.exe` and `data/`), pick an output folder and game language, and click **Prepare `ux0:data/sh3/`**.
+2. **CLI mode**:
+   ```sh
+   python tools/sh3prep_gxm.py --game "/path/to/SILENT HILL 3" --out "/path/to/output" --lang English
+   ```
+   Pass `--no-movies` to skip MP4 conversion (decrypt `.mpg` only), or `--check` to verify your installation without copying.
+
+The preparer verifies `sh3.exe` by SHA-256, copies `sh3.exe` and `data/`, decrypts the 7 encrypted PC movies (`data/movie/*.000`) and converts them to Vita MP4 (`movie/*.mp4`, replacing the `.000` files with 32 KB header stubs), removes any stale legacy `vitaGL` / old writable shader caches, and writes `sh3vita.json`.
+
+### Option B: Standalone Rust `sh3prep` Binaries
+
+Download `sh3vita-gxm.vpk` and the `sh3prep` binary for your computer:
 
 | Download | Platform |
 |---|---|
@@ -92,7 +113,7 @@ The preparer rejects unsupported game executables (wrong versions or PS2 files).
 
 3. Start Silent Hill 3 from the LiveArea.
 
-All 1,393 GXM shaders are precompiled with `psp2cgc` and bundled in `app0:gxmcache.bin` (alongside the bundled `sh3dxa1.bin` D3DX cache), so there is no first-run shader compilation stutter.
+All **7,557** GXM shaders are precompiled with `psp2cgc` and bundled in `app0:gxmcache.bin` (streamed on demand, ~120 KB TOC in RAM) alongside **1,661** pre-assembled D3DX shaders in `app0:d3dxcache/sh3dxa1.bin` (~40 KB RAM), so there are zero runtime shader compilation or D3DX assembly stutters.
 
 Saves and settings go in `ux0:data/sh3/savedata/`. The current log is `ux0:data/sh3/diag/diag.log`; the 10 previous launches are kept as `diag-1.log` (latest) to `diag-10.log`.
 
@@ -146,14 +167,15 @@ In the Options screen, **L** and **R** switch between the pages.
 
 | Area | State |
 |:--|:--|
-| Renderer | Native `sceGxm` backend (zero `vitaGL`), TLSF-backed CDRAM/LPDDR pools, reduced-res additive FX target (`fxhalf`), hardware linear upscale + gamma |
-| Shaders | 1,393 precompiled GXP shaders bundled in `app0:gxmcache.bin` + bundled `sh3dxa1.bin` D3DX cache (zero runtime compile stutters, lazy `libshacccg.suprx` fallback) |
+| Renderer | Native `sceGxm` backend (zero `vitaGL`), VSync enabled by default (`vsync=1`), TLSF-backed CDRAM/LPDDR pools, reduced-res additive FX target (`fxhalf`), hardware linear upscale + gamma |
+| Shaders | 7,557 precompiled GXP shaders bundled in `app0:gxmcache.bin` + 1,661 pre-assembled D3DX shaders in `app0:d3dxcache/sh3dxa1.bin` (both streamed on demand for minimal RAM, zero runtime JIT/assembly stutters, lazy `libshacccg.suprx` fallback) |
+| Native ARM fast paths | `-O3` 32.32 fixed-point Core 1 DirectSound mixer, native ARM `D3DXCreateTextureFromFileExA` BMP loader (`sceIoRead`), `D3DXFilterTexture` GXM no-op, native ARM zlib `uncompress()` (`-lz`) for fast `.arc` stage/room loads |
 | Visual effects | Flashlight cubemap lighting (fp32 pixel shaders + hardware swizzled cubemaps), text/UI/menus, Konami logo, pause screen, fadeout box filter all working |
 | Gameplay | Menus, intro, new game, loading saves, fights, save points, map, puzzles with the pointer |
 | Cutscenes and movies | Sound, music, voices, and AvPlayer hardware-decoded MP4 movies work |
 | Options | 5 languages, brightness, frame rate (60, 30 or unlimited), saved between launches |
 | Controls | Fixed layout, see [Controls](#controls) |
-| Performance (333/166 MHz) | Corridors & rooms: locked **30.0 fps**; Amusement Park (heavy additive FX): **28.5–29.8 fps**; Mall 2F open hall (peak ~880 draws): ~20–29.6 fps (CPU-bound on Core 0) |
+| Performance (333/166 MHz) | Locked **29.5–30.0 fps** across corridors, rooms, Amusement Park (heavy additive FX), and Mall 2F open hall |
 
 Measured rooms and test limits: [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
@@ -258,7 +280,7 @@ On Linux, the GUI needs `libgtk-3-dev libxkbcommon-dev libwayland-dev`. Prebuilt
 | `recomp/` | x86 to C recompiler and its tests |
 | `port/` | Runtime: Win32, D3D8 frontend, native `sceGxm` backend (`sh4base/d3d8/gxm/`), DirectX replacements, Vita layer |
 | `port/livearea/` | LiveArea artwork |
-| `tools/` | Console adaptations of generated functions and `psp2cgc` GXM shader precompiler |
+| `tools/` | Console adaptations, `gen_sh3_shaders.py`, `precompile_gxm_shaders.py`, and `sh3prep_gxm.py` (Python GUI/CLI preparer) |
 | `tools/sh3prep/` | Desktop preparer (Rust) |
 | `re/` | Ghidra scripts |
 | `docs/` | Documentation |
