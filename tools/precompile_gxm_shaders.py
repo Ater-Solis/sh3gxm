@@ -11,7 +11,7 @@ import subprocess
 import sys
 import tempfile
 
-PSP2CGC = r"f:\SDK\NGP_SDK\host_tools\bin\psp2cgc.exe"
+PSP2CGC = os.environ.get("PSP2CGC", "psp2cgc")
 SHARK_VS = 0
 SHARK_FS = 1
 
@@ -232,7 +232,7 @@ def compile_one(job):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--out", default=r"f:\msys64\home\Akira\sh3vita-main\build\vpk-bundle\gxmcache")
+    ap.add_argument("--out", default="build/vpk-bundle/gxmcache")
     ap.add_argument("--cg-dir", default="")
     ap.add_argument("--merge-gxp-dir", default="")
     args = ap.parse_args()
