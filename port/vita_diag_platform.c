@@ -263,20 +263,18 @@ void plat_gl_swap(void) {
                     (unsigned long long)sample_now,frames,s[1],room,
                     s[0],s[1],s[2],s[3],s[4],s[5],s[6],s[7]);
         }
-        fflush(stderr);
         sample_frames=0; sample_start=sample_now;
     }
-    const char *trigger="ux0:data/sh3/diag/shotnow";
-    FILE *f=frames%60u==0 ? fopen(trigger,"rb") : NULL;
-    /* Check the late trigger on every swap: gameplay may render well below
-       60 frames after a long loading phase on Vita. */
-    if (!f && !late_checked && SDL_GetTicks64()-first_swap>=late_delay) {
-        late_checked=1; trigger="ux0:data/sh3/diag/shotlate"; f=fopen(trigger,"rb");
+    static int shot_poll = -1;
+    if (shot_poll < 0) shot_poll = getenv("SH3_DIAG_SHOT_POLL") != NULL;
+    if (shot_poll) {
+        const char *trigger="ux0:data/sh3/diag/shotnow";
+        FILE *f=frames%60u==0 ? fopen(trigger,"rb") : NULL;
+        if (!f && !late_checked && SDL_GetTicks64()-first_swap>=late_delay) {
+            late_checked=1; trigger="ux0:data/sh3/diag/shotlate"; f=fopen(trigger,"rb");
+        }
+        if (f) { fclose(f); unlink(trigger); plat_shot_raw(NULL); fflush(stderr); }
     }
-    /* A trigger is not the output path: recreating shotnow with the TGA made
-       the supposedly one-shot request run again every 60 swaps. Vita-Shot
-       also expects the documented shot.tga destination for both markers. */
-    if (f) { fclose(f); unlink(trigger); plat_shot_raw(NULL); fflush(stderr); }
     { char tmp[256]; if(bench_take_shot(tmp)) {bench_shot_half(tmp);fflush(stderr);} }
     unsigned pending=__atomic_exchange_n(&capture_requests,0,__ATOMIC_RELAXED);
     if (pending&2u) plat_shot_raw("move-before");
