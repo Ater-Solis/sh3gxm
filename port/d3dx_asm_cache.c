@@ -21,14 +21,24 @@
 #define DXA_KIND 0x7d   /* private ComObj kind for our ID3DXBuffer */
 
 typedef struct { uint32_t flags, srclen, codelen; uint8_t *src, *code; } DxaEntry;
-static DxaEntry *dxa; static unsigned dxa_n, dxa_cap, dxa_bundle_n;
+typedef struct { uint64_t src_hash; uint32_t flags, srclen, codelen, src_off; } DxaBundleEntry;
+
+static DxaEntry *dxa; static unsigned dxa_n, dxa_cap;
+static DxaBundleEntry *dxa_bundle; static unsigned dxa_bundle_n, dxa_bundle_cap;
+static FILE *dxa_bundle_fp;
 static int dxa_loaded;
 static unsigned dxa_hits, dxa_misses;
 static uint64_t dxa_saved_us;
 
+static uint64_t dxa_fnv1a(const uint8_t *p, uint32_t len) {
+    uint64_t h = 0xcbf29ce484222325ull;
+    for (uint32_t i = 0; i < len; i++) h = (h ^ p[i]) * 0x100000001b3ull;
+    return h;
+}
+
 static void dxa_add(uint32_t flags, const uint8_t *src, uint32_t srclen, const uint8_t *code, uint32_t codelen) {
     if (dxa_n == dxa_cap) {
-        unsigned cap = dxa_cap ? dxa_cap * 2 : 256;
+        unsigned cap = dxa_cap ? dxa_cap * 2 : 64;
         DxaEntry *p = realloc(dxa, cap * sizeof *p);
         if (!p) return;
         dxa = p; dxa_cap = cap;
@@ -40,13 +50,55 @@ static void dxa_add(uint32_t flags, const uint8_t *src, uint32_t srclen, const u
     e->flags = flags; e->srclen = srclen; e->codelen = codelen;
     dxa_n++;
 }
-static const DxaEntry *dxa_find(uint32_t flags, const uint8_t *src, uint32_t srclen) {
+static const DxaEntry *dxa_find_mem(uint32_t flags, const uint8_t *src, uint32_t srclen) {
     for (unsigned i = 0; i < dxa_n; i++)
         if (dxa[i].flags == flags && dxa[i].srclen == srclen && !memcmp(dxa[i].src, src, srclen)) return &dxa[i];
     return NULL;
 }
-/* Reads a cache file; stops at the first malformed or truncated record (an interrupted append). */
-static unsigned dxa_read(const char *path) {
+/* Indexes the read-only VPK bundle without keeping source/bytecode in RAM (~24 B/entry). */
+static unsigned dxa_index_bundle(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return 0;
+    char magic[8];
+    if (fread(magic, 1, 8, f) != 8 || memcmp(magic, "SH3DXA1\0", 8) != 0) {
+        fclose(f);
+        return 0;
+    }
+    uint8_t *scratch = NULL;
+    uint32_t scratch_cap = 0;
+    uint32_t h[3];
+    uint32_t off = 8;
+    while (fread(h, 4, 3, f) == 3) {
+        if (h[1] > 65536 || !h[2] || h[2] > 262144) break;
+        off += 12;
+        if (h[1] > scratch_cap) {
+            uint8_t *nb = realloc(scratch, h[1]);
+            if (!nb) break;
+            scratch = nb; scratch_cap = h[1];
+        }
+        if (h[1] && fread(scratch, 1, h[1], f) != h[1]) break;
+        if (fseek(f, (long)h[2], SEEK_CUR) != 0) break;
+        if (dxa_bundle_n == dxa_bundle_cap) {
+            unsigned cap = dxa_bundle_cap ? dxa_bundle_cap * 2 : 256;
+            DxaBundleEntry *p = realloc(dxa_bundle, cap * sizeof *p);
+            if (!p) break;
+            dxa_bundle = p; dxa_bundle_cap = cap;
+        }
+        DxaBundleEntry *e = &dxa_bundle[dxa_bundle_n++];
+        e->src_hash = dxa_fnv1a(scratch, h[1]);
+        e->flags = h[0];
+        e->srclen = h[1];
+        e->codelen = h[2];
+        e->src_off = off;
+        off += h[1] + h[2];
+    }
+    free(scratch);
+    if (dxa_bundle_n) dxa_bundle_fp = f;
+    else fclose(f);
+    return dxa_bundle_n;
+}
+/* Reads the writable user cache file; stops at the first malformed or truncated record. */
+static unsigned dxa_read_writable(const char *path) {
     FILE *f = fopen(path, "rb");
     if (!f) return 0;
     char magic[8]; unsigned n = 0;
@@ -56,7 +108,7 @@ static unsigned dxa_read(const char *path) {
             if (h[1] > 65536 || !h[2] || h[2] > 262144) break;
             uint8_t *b = malloc(h[1] + h[2]);
             if (!b || fread(b, 1, h[1] + h[2], f) != h[1] + h[2]) { free(b); break; }
-            if (!dxa_find(h[0], b, h[1])) { dxa_add(h[0], b, h[1], b + h[1], h[2]); n++; }
+            if (!dxa_find_mem(h[0], b, h[1])) { dxa_add(h[0], b, h[1], b + h[1], h[2]); n++; }
             free(b);
         }
     }
@@ -65,10 +117,10 @@ static unsigned dxa_read(const char *path) {
 }
 static void dxa_load(void) {
     dxa_loaded = 1;
-    dxa_bundle_n = dxa_read(DXA_BUNDLE);
+    unsigned b = dxa_index_bundle(DXA_BUNDLE);
     char path[600]; snprintf(path, sizeof path, "%s/%s", g_game_dir, DXA_FILE);
-    unsigned w = dxa_read(path);
-    rt_log("[d3dx-cache] loaded bundle=%u writable=%u entries\n", dxa_bundle_n, w);
+    unsigned w = dxa_read_writable(path);
+    rt_log("[d3dx-cache] loaded bundle=%u (streamed) writable=%u entries\n", b, w);
 }
 static void dxa_append(const DxaEntry *e) {
     char path[600]; snprintf(path, sizeof path, "%s/%s", g_game_dir, DXA_FILE);
@@ -107,6 +159,24 @@ static uint32_t dxa_new_buffer(const uint8_t *code, uint32_t size) {
     return com_wrap(&b->com, DXA_KIND, dxa_vt, 5, "ID3DXBuffer");
 }
 
+static uint32_t dxa_lookup_bundle(uint32_t flags, const uint8_t *src, uint32_t srclen) {
+    if (!dxa_bundle_fp || !dxa_bundle_n) return 0;
+    uint64_t h = dxa_fnv1a(src, srclen);
+    for (unsigned i = 0; i < dxa_bundle_n; i++) {
+        const DxaBundleEntry *e = &dxa_bundle[i];
+        if (e->src_hash != h || e->flags != flags || e->srclen != srclen) continue;
+        uint8_t *tmp = malloc(e->srclen + e->codelen);
+        if (!tmp) return 0;
+        int ok = fseek(dxa_bundle_fp, (long)e->src_off, SEEK_SET) == 0 &&
+                 fread(tmp, 1, e->srclen + e->codelen, dxa_bundle_fp) == e->srclen + e->codelen &&
+                 memcmp(tmp, src, e->srclen) == 0;
+        uint32_t buf = ok ? dxa_new_buffer(tmp + e->srclen, e->codelen) : 0;
+        free(tmp);
+        if (buf) return buf;
+    }
+    return 0;
+}
+
 extern void __real_F_0062ea78(CPU *);
 void __wrap_F_0062ea78(CPU *c) {
     HOSTFN;
@@ -115,14 +185,15 @@ void __wrap_F_0062ea78(CPU *c) {
     int cacheable = src && len && len <= 65536 && (uint64_t)src + len <= g_mem_size && !ppconst && ppcode;
     uint64_t t0 = SDL_GetPerformanceCounter();
     if (cacheable) {
-        const DxaEntry *e = dxa_find(flags, mb + src, len);
-        uint32_t buf = e ? dxa_new_buffer(e->code, e->codelen) : 0;
+        const DxaEntry *e = dxa_find_mem(flags, mb + src, len);
+        uint32_t buf = e ? dxa_new_buffer(e->code, e->codelen) : dxa_lookup_bundle(flags, mb + src, len);
         if (buf) {
             W32(ppcode, buf);
             if (pperr) W32(pperr, 0);
             dxa_hits++;
             if (dxa_hits == 1 || !(dxa_hits % 50))
-                rt_log("[d3dx-cache] hits=%u misses=%u (entries %u, assembly saved ~%llu ms)\n", dxa_hits, dxa_misses, dxa_n, (unsigned long long)(dxa_saved_us / 1000));
+                rt_log("[d3dx-cache] hits=%u misses=%u (entries %u+%u, assembly saved ~%llu ms)\n",
+                       dxa_hits, dxa_misses, dxa_bundle_n, dxa_n, (unsigned long long)(dxa_saved_us / 1000));
             dxa_saved_us += 220000;   /* median assembly time measured on the Vita */
             STDRET(6, 0);
         }

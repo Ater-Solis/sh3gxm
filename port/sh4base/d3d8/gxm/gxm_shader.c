@@ -69,9 +69,10 @@ static void cache_mkdirs(void) {
 }
 
 typedef struct { uint64_t hash; uint32_t off; uint32_t size; } GxmPackEnt;
-static uint8_t *g_pack_buf;
-static size_t   g_pack_sz;
-static uint32_t g_pack_n;
+static FILE       *g_pack_fp;
+static GxmPackEnt *g_pack_toc;
+static size_t      g_pack_sz;
+static uint32_t    g_pack_n;
 
 static void cache_load_pack(void) {
     FILE *f = fopen(GXM_VPK_PACK_PATH, "rb");
@@ -79,19 +80,23 @@ static void cache_load_pack(void) {
     fseek(f, 0, SEEK_END);
     long sz = ftell(f);
     fseek(f, 0, SEEK_SET);
-    if (sz < 16 || sz > 32 * 1024 * 1024) { fclose(f); return; }
-    uint8_t *buf = (uint8_t *)memalign(16, (size_t)sz);
-    if (!buf) { fclose(f); return; }
-    if (fread(buf, 1, (size_t)sz, f) != (size_t)sz || memcmp(buf, "GXMC1\0\0\0", 8) != 0) {
-        free(buf); fclose(f); return;
+    if (sz < 16 || sz > 64 * 1024 * 1024) { fclose(f); return; }
+    uint8_t hdr[16];
+    if (fread(hdr, 1, 16, f) != 16 || memcmp(hdr, "GXMC1\0\0\0", 8) != 0) {
+        fclose(f); return;
     }
-    fclose(f);
-    uint32_t n = *(const uint32_t *)(buf + 8);
-    if (16u + (size_t)n * sizeof(GxmPackEnt) > (size_t)sz) { free(buf); return; }
-    g_pack_buf = buf;
+    uint32_t n = *(const uint32_t *)(hdr + 8);
+    size_t toc_sz = (size_t)n * sizeof(GxmPackEnt);
+    if (16u + toc_sz > (size_t)sz) { fclose(f); return; }
+    GxmPackEnt *toc = (GxmPackEnt *)malloc(toc_sz ? toc_sz : 1);
+    if (!toc) { fclose(f); return; }
+    if (toc_sz && fread(toc, 1, toc_sz, f) != toc_sz) { free(toc); fclose(f); return; }
+    g_pack_fp  = f;
+    g_pack_toc = toc;
     g_pack_sz  = (size_t)sz;
     g_pack_n   = n;
-    rt_log("[gxm-cg] loaded VPK shader pack: %u precompiled GXP shaders (%u KB)\n", n, (unsigned)(sz >> 10));
+    rt_log("[gxm-cg] indexed VPK shader pack: %u precompiled GXP shaders (%u KB on disk, %u KB TOC)\n",
+           n, (unsigned)(sz >> 10), (unsigned)((toc_sz + 1023u) >> 10));
 }
 
 static int g_shark_ready;
@@ -121,21 +126,24 @@ static SceGxmProgram *cache_load_file(const char *path) {
 }
 
 static SceGxmProgram *cache_load_gxp(uint64_t hash, int *from_vpk) {
-    // 1) In-memory binary search of VPK shader pack (app0:gxmcache.bin) — zero disk I/O!
-    if (g_pack_buf && g_pack_n) {
-        const GxmPackEnt *toc = (const GxmPackEnt *)(g_pack_buf + 16);
+    // 1) Binary search of VPK shader pack TOC (app0:gxmcache.bin), read single GXP on demand
+    if (g_pack_fp && g_pack_toc && g_pack_n) {
         uint32_t lo = 0, hi = g_pack_n;
         while (lo < hi) {
             uint32_t mid = lo + ((hi - lo) >> 1);
-            if (toc[mid].hash < hash) lo = mid + 1u;
+            if (g_pack_toc[mid].hash < hash) lo = mid + 1u;
             else hi = mid;
         }
-        if (lo < g_pack_n && toc[lo].hash == hash && (size_t)toc[lo].off + toc[lo].size <= g_pack_sz) {
-            void *copy = memalign(16, toc[lo].size);
+        if (lo < g_pack_n && g_pack_toc[lo].hash == hash &&
+            (size_t)g_pack_toc[lo].off + g_pack_toc[lo].size <= g_pack_sz) {
+            void *copy = memalign(16, g_pack_toc[lo].size);
             if (copy) {
-                memcpy(copy, g_pack_buf + toc[lo].off, toc[lo].size);
-                if (from_vpk) *from_vpk = 1;
-                return (SceGxmProgram *)copy;
+                fseek(g_pack_fp, (long)g_pack_toc[lo].off, SEEK_SET);
+                if (fread(copy, 1, g_pack_toc[lo].size, g_pack_fp) == g_pack_toc[lo].size) {
+                    if (from_vpk) *from_vpk = 1;
+                    return (SceGxmProgram *)copy;
+                }
+                free(copy);
             }
         }
     }
