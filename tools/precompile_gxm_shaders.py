@@ -265,6 +265,11 @@ def main():
         [(4, 2, 1, 1, 2, 1)],  # MOD(TEX,CUR) / DISABLE
         [(4, 2, 3, 4, 2, 3)],  # MOD(TEX,TF) / MOD(TEX,TF)
         [(4, 2, 3, 2, 3, 1)],  # MOD(TEX,TF) / TF
+        [(5, 2, 3, 2, 2, 1)],  # MOD2X(TEX,TF) / TEX (Konami logo fade)
+        [(5, 2, 3, 4, 2, 3)],  # MOD2X(TEX,TF) / MOD(TEX,TF)
+        [(5, 2, 3, 2, 3, 1)],  # MOD2X(TEX,TF) / TF
+        [(5, 2, 1, 4, 2, 1)],  # MOD2X(TEX,CUR) / MOD(TEX,CUR)
+        [(5, 2, 1, 2, 2, 1)],  # MOD2X(TEX,CUR) / TEX
         [(2, 0, 1, 2, 0, 1)],  # DIFFUSE / DIFFUSE
         [(2, 1, 1, 2, 1, 1)],  # CUR / CUR
         [(2, 3, 1, 2, 3, 1)],  # TF / TF
