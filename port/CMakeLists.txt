@@ -520,8 +520,8 @@ target_link_options(sh3pc_diag PRIVATE -Wl,--allow-multiple-definition "LINKER:-
 target_link_options(sh3pc_diag PRIVATE "LINKER:--wrap,F_0041b2c0")
 # D3DXAssembleShader (statically linked D3DX8): results cached, bundled + writable (d3dx_asm_cache.c).
 target_link_options(sh3pc_diag PRIVATE "LINKER:--wrap,F_0062ea78")
-# D3DXCreateTextureFromFileExA & D3DXFilterTexture native fast paths (d3dx_tex_native.c).
-target_link_options(sh3pc_diag PRIVATE "LINKER:--wrap,F_00629c1d" "LINKER:--wrap,F_00628d56")
+# D3DXCreateTextureFromFileExA, D3DXFilterTexture & zlib uncompress native fast paths (d3dx_tex_native.c).
+target_link_options(sh3pc_diag PRIVATE "LINKER:--wrap,F_00629c1d" "LINKER:--wrap,F_00628d56" "LINKER:--wrap,F_0067b6b0")
 # The scripted bench's debug-text and stream-job observers call these originals.
 target_link_options(sh3pc_diag PRIVATE
   "LINKER:--wrap,F_004df2c0" "LINKER:--wrap,F_00600270" "LINKER:--wrap,F_0049c230")
@@ -534,7 +534,7 @@ target_link_options(sh3pc_diag PRIVATE "LINKER:--wrap,F_005ef950")
 if(CMAKE_INTERPROCEDURAL_OPTIMIZATION)
   set(SH3_WRAP_BOUNDARIES diag_runtime.c diag_lens_query.c hospital_filter.c d3dx_tex_native.c)
   foreach(unit IN LISTS SH3_GEN)
-    if(unit MATCHES "x86_f(008|009|010|048|137|158|181|151)\\.c$" OR unit STREQUAL SH3_WORKER_UNIT)
+    if(unit MATCHES "x86_f(008|009|010|048|137|148|158|181|151|193)\\.c$" OR unit STREQUAL SH3_WORKER_UNIT)
       list(APPEND SH3_WRAP_BOUNDARIES "${unit}")
     endif()
   endforeach()

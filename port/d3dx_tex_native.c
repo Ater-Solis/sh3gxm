@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <zlib.h>
 #ifdef __vita__
 #include <psp2/io/fcntl.h>
 #endif
@@ -19,6 +20,7 @@ extern int sh3_resolve_data_path(const char *guest, char *resolved, size_t size)
 extern uint32_t surf_mem(Surface *s);
 extern void __real_F_00629c1d(CPU *);
 extern void __real_F_00628d56(CPU *);
+extern void __real_F_0067b6b0(CPU *);
 
 static inline uint16_t rd16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
 static inline uint32_t rd32(const uint8_t *p) {
@@ -194,4 +196,30 @@ void __wrap_F_00628d56(CPU *c) {
     }
 #endif
     __real_F_00628d56(c);
+}
+
+/* zlib uncompress(Bytef *dest, uLongf *destLen, const Bytef *source, uLong sourceLen) (cdecl, 4 args) */
+void __wrap_F_0067b6b0(CPU *c) {
+    HOSTFN;
+    uint32_t dst_g     = ARG(1);
+    uint32_t dstlen_g  = ARG(2);
+    uint32_t src_g     = ARG(3);
+    uint32_t srclen    = ARG(4);
+    if (!dst_g || !dstlen_g || !src_g || dstlen_g > g_mem_size - 4u ||
+        src_g > g_mem_size || srclen > g_mem_size - src_g) {
+        __real_F_0067b6b0(c);
+        return;
+    }
+    uint32_t dlen32 = R32(dstlen_g);
+    if (dst_g > g_mem_size || dlen32 > g_mem_size - dst_g) {
+        __real_F_0067b6b0(c);
+        return;
+    }
+    uLongf dlen = (uLongf)dlen32;
+    int rc = uncompress((Bytef *)(mb + dst_g), &dlen, (const Bytef *)(mb + src_g), (uLong)srclen);
+    W32(dstlen_g, (uint32_t)dlen);
+    static int once;
+    if (!once) { once = 1; rt_log("[zlib-native] native ARM uncompress active\n"); }
+    c->eax = (uint32_t)rc;
+    c->esp += 4u;
 }

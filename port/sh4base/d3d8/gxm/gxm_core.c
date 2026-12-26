@@ -373,8 +373,7 @@ void gxm_core_init(void) {
 
     // vitaShaRK (SceShaccCg) is initialized lazily in gxm_shader.c only on a shader cache miss.
 
-    extern unsigned g_diag_perf;
-    g_gxm.vsync = !(g_diag_perf & 8u);
+    g_gxm.vsync = (getenv("SH4_NOVSYNC") == NULL);
     sceCtrlSetSamplingMode(SCE_CTRL_MODE_ANALOG);
     sceCtrlSetSamplingModeExt(SCE_CTRL_MODE_ANALOG);
 
