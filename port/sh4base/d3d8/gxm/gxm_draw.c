@@ -50,11 +50,14 @@ void surf_copy_rects(Surface *src, uint32_t rects, uint32_t n, Surface *dst, uin
         dst->pending = src;
         return;
     }
-    // Skip GPU -> plain system-memory readbacks on Vita unless SH4_CPREAD=1 (matches draw.c)
+    // Skip GPU -> plain system-memory readbacks on Vita unless SH4_CPREAD=1,
+    // EXCEPT small non-1x1 render targets (e.g. SH3's 64x64 inventory status portrait).
+    // The 1x1 lens-flare probe and full-screen backbuffer readbacks remain skipped.
     {
         static int rd = -1;
         if (rd < 0) rd = getenv("SH4_CPREAD") != NULL;
-        if (!rd && surf_is_gl(src) && !surf_is_gl(dst) && !dst->tex) return;
+        int small_rt = (src->w * src->h > 1u && src->w <= 256u && src->h <= 256u);
+        if (!rd && !small_rt && surf_is_gl(src) && !surf_is_gl(dst) && !dst->tex) return;
     }
     int one = 0;
     if (!n || !rects) { n = 1; one = 1; }
@@ -422,9 +425,11 @@ static void ensure_target_scene(Device *d, int need_depth, int load_ds, int stor
 }
 
 void surf_readback(Surface *s) {
-    if (!s || !s->mem) return;
+    extern uint32_t surf_mem(Surface *s);
+    if (!s || !surf_mem(s)) return;
     GxmTexObj *ct = ensure_rt_tex(s);
     if (!ct || !ct->data) return;
+    prep_wait_all();
     gxm_core_finish();
     uint8_t *dst = g_mem + s->mem;
     const uint8_t *src = (const uint8_t *)ct->data;

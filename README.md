@@ -170,7 +170,7 @@ In the Options screen, **L** and **R** switch between the pages.
 | Renderer | Native `sceGxm` backend (zero `vitaGL`), VSync enabled by default (`vsync=1`), TLSF-backed CDRAM/LPDDR pools, reduced-res additive FX target (`fxhalf`), hardware linear upscale + gamma |
 | Shaders | 7,557 precompiled GXP shaders bundled in `app0:gxmcache.bin` + 1,661 pre-assembled D3DX shaders in `app0:d3dxcache/sh3dxa1.bin` (both streamed on demand for minimal RAM, zero runtime JIT/assembly stutters, lazy `libshacccg.suprx` fallback) |
 | Native ARM fast paths | `-O3` 32.32 fixed-point Core 1 DirectSound mixer, native ARM `D3DXCreateTextureFromFileExA` BMP loader (`sceIoRead`), `D3DXFilterTexture` GXM no-op, native ARM zlib `uncompress()` (`-lz`) for fast `.arc` stage/room loads |
-| Visual effects | Flashlight cubemap lighting (fp32 pixel shaders + hardware swizzled cubemaps), text/UI/menus, Konami logo, pause screen, fadeout box filter all working |
+| Visual effects | Flashlight cubemap lighting (fp32 pixel shaders + hardware swizzled cubemaps), text/UI/menus, Konami logo, pause screen, inventory status portrait, fadeout box filter all working |
 | Gameplay | Menus, intro, new game, loading saves, fights, save points, map, puzzles with the pointer |
 | Cutscenes and movies | Sound, music, voices, and AvPlayer hardware-decoded MP4 movies work |
 | Options | 5 languages, brightness, frame rate (60, 30 or unlimited), saved between launches |
@@ -181,8 +181,7 @@ Measured rooms and test limits: [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
 ### Known limitations
 
-- **High draw-count open areas** (such as the Mall 2F hall at ~860–880 draws/frame) are still slightly CPU-bound on Core 0 at stock 333 MHz clocks.
-- **Inventory status portrait:** The top-left health status portrait inside the inventory screen can appear blank behind the blinking health indicator.
+- **High draw-count open areas** (such as the Mall 2F hall at ~860–880 draws/frame) can approach Core 0 CPU limits at stock 333 MHz clocks.
 - **Memory is tight.** In very long sessions (3 hours or more) with many area changes, the game can run out of memory. Saving regularly is recommended.
 - **Flashlight lens-flare occlusion probe:** The lens flare itself renders, but the per-frame 1×1 GPU readback occlusion test (`lensflare_ztest`) is bypassed on Vita to avoid synchronous readback stalls (equivalent to PC low lens-flare quality: angle/distance gating stays active, but the flare isn't occluded behind obstacles).
 
@@ -302,8 +301,9 @@ Third-party components keep their own licenses. Their texts are in [LICENSES/](L
 
 ## Credits
 
-**Upstream Project**
+**Upstream & Community Projects**
 - Original Silent Hill 3 PS Vita port, x86-to-C recompiler, runtime, and `sh3prep` tools: **[vallfrr's sh3vita](https://github.com/vallfrr/sh3vita)** (and [sh4vita](https://github.com/vallfrr/sh4vita)) by [vallfrr](https://github.com/vallfrr).
+- Inventory 64×64 status portrait readback fix reference: **[AngeloGalav's sh3-vita](https://github.com/AngeloGalav/sh3-vita)** by [AngeloGalav](https://github.com/AngeloGalav).
 
 **This Fork**
 - Native `sceGxm` renderer backend, `psp2cgc` offline shader precompilation pipeline (`gxmcache.bin`), flashlight cubemap restoration, `fxhalf` GXM additive RT, 333/166 MHz tuning, and frame-pacing / I/O locking improvements.
